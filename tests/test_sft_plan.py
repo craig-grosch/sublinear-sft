@@ -1,4 +1,5 @@
 import numpy as np
+import scipy as sp
 
 from sublinear_sft.sft_plan import SFTPlan
 
@@ -82,4 +83,19 @@ def test_major_minor_prime_product_sum():
 
 
 def test_general_fast_multiply():
-    pass
+    plan = SFTPlan(2, 2, C=1)
+    # major_primes: [3]
+    # minor_primes: [2]
+
+    def f(x):
+        return np.exp(x * 2j * np.pi)
+
+    samples = f(plan.sampling_nodes)
+
+    assert np.allclose(
+        np.concatenate((
+            sp.fft.fft(samples[0:3]) / 3,
+            sp.fft.fft(samples[3:]) / 6
+        )),
+        plan._general_fast_multiply(samples)
+    )

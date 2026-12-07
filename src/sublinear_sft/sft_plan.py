@@ -42,6 +42,8 @@ class SFTPlan:
         self.k = k
         if not C:
             self.C = 14  # TODO: change for deterministic vs random
+        else:
+            self.C = C
         self._prime_list = sympy.ntheory.generate.Sieve()
 
     @property
@@ -166,19 +168,42 @@ class SFTPlan:
                     for major_prime in self.major_primes
                 ])
             )
-        )
+        ).astype(np.int_)
 
     @property
     @cache
     def major_minor_prime_product_sum(self) -> np.ndarray:
         return np.concatenate(
             ([0], self.major_minor_prime_product.cumsum())
-        )
+        ).astype(np.int_)
+
+    @property
+    @cache
+    def sampling_nodes(self) -> np.ndarray:
+        """Construct set of nodes for signal sampling.
+
+        The sampling nodes consist of equispaced knots on [0, 1] with various
+        mesh sizes.  In particular, we concatenate all meshes of size s(j) *
+        t(i) (hence the use of plan.st). These sampling nodes are then used for
+        the FFTs in _general_fast_multiply.
+
+         Returns:
+            nodes: np.ndarray of sum(self.major_minor_prime_product) sampling
+            nodes needed to construct the product
+        """
+        # TODO: Rewrite docs for Python notation
+        nodes = np.zeros((self.major_minor_prime_product_sum[-1],))
+        for length, start in \
+            zip(self.major_minor_prime_product,
+                self.major_minor_prime_product_sum):
+            nodes[start:start + length] = np.arange(length) / length
+
+        return nodes
 
     def _general_fast_multiply(self, samples: np.ndarray):
         """Product of large measurement matrix and Fourier transforms
 
-        Calculates the product (denoted in [Iwen, 2013] G_{\lambda, K} \tilde Phi A)
+        Calculates the product (denoted in [Iwen, 2013] G_{\lambda, K} \tilde Psi A)
         of an extended row tensor product measurement matrix for two sets of
         relatively prime integers with the Fourier transform of a signal. The
         computation is performed using a series of smaller FFTs of sizes
@@ -228,12 +253,13 @@ class SFTPlan:
             the signal.
         """
         # TODO: Rewrite docs for Python notation and test
-        product = np.zeros((sum(self.major_minor_prime_product,)))
-        for i in range(len(self.major_minor_prime_product)):
-            length = self.major_minor_prime_product[i]
-            start = self.major_minor_prime_product_sum[i]
-            window = np.arange(start, length)
-            # TODO: Check normalization coefficient for scipy's FFT
+        product = np.zeros(
+            (self.major_minor_prime_product_sum[-1],),
+            dtype=complex
+        )
+        for length, start in zip(self.major_minor_prime_product,
+                                 self.major_minor_prime_product_sum):
+            window = np.arange(start, start + length)
             product[window] = (1 / length) * sp.fft.fft(samples[window])
 
         return product
